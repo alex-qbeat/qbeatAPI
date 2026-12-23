@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Qbeat.Api/Qbeat.Api.csproj" />
+  <Project Path="tests/Qbeat.Tests/Qbeat.Tests.csproj" />
+</Solution>

@@ -1,0 +1,9 @@
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_style_var_for_built_in_types = true
+dotnet_style_require_accessibility_modifiers = always:warning
+dotnet_diagnostic.CA1848.severity = none
