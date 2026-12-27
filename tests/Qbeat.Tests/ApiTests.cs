@@ -7,18 +7,23 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
 using Qbeat.Api;
+using Testcontainers.PostgreSql;
 
 namespace Qbeat.Tests;
 
-public sealed class ApiFactory : WebApplicationFactory<Program>
+// Runs the real app against a throwaway Postgres container (needs Docker running).
+public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"qbeat-{Guid.NewGuid():N}.db");
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18").Build();
 
     public FakeUpstream Upstream { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:Cache", $"Data Source={_dbPath}");
+        builder.UseSetting("ConnectionStrings:Qbeat", _postgres.GetConnectionString());
+        builder.UseSetting("RateLimit:PerMinute", "10000"); // all test requests share one client IP
         builder.ConfigureTestServices(services =>
         {
             services.ConfigureAll<HttpClientFactoryOptions>(o =>
@@ -27,6 +32,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
                 .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
         });
     }
+
+    public Task InitializeAsync() => _postgres.StartAsync();
+
+    async Task IAsyncLifetime.DisposeAsync() => await _postgres.DisposeAsync();
 
     protected override void Dispose(bool disposing)
     {

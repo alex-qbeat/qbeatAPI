@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Qbeat.Api;
@@ -8,6 +10,7 @@ var services = builder.Services;
 var userAgent = builder.Configuration["UserAgent"]!; // Wikipedia asks for a contact in the UA
 
 services.AddDbContext<CacheDb>(o => o.UseSqlite(builder.Configuration.GetConnectionString("Cache")));
+services.AddDbContext<QbeatDb>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("Qbeat")));
 services.AddSingleton(TimeProvider.System);
 services.AddScoped<Cache>();
 services.AddScoped<MusicService>();
@@ -32,12 +35,19 @@ services.AddRateLimiter(o =>
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
         RateLimitPartition.GetFixedWindowLimiter(
             ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = builder.Configuration.GetValue("RateLimit:PerMinute", 60),
+                Window = TimeSpan.FromMinutes(1),
+            }));
 });
 
-services.AddHealthChecks().AddDbContextCheck<CacheDb>();
+services.AddHealthChecks().AddDbContextCheck<CacheDb>().AddDbContextCheck<QbeatDb>();
 services.AddOpenApi();
 services.AddProblemDetails();
+// Enums as "album" rather than 1.
+services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
 
 var app = builder.Build();
 
@@ -52,15 +62,18 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-// No migrations: the cache is disposable, so a schema change just means deleting qbeat.db.
 using (var scope = app.Services.CreateScope())
 {
+    // No migrations for the cache: it is disposable, so a schema change just means deleting qbeat.db.
     await scope.ServiceProvider.GetRequiredService<CacheDb>().Database.EnsureCreatedAsync();
+    // Fine for a single instance; with several, run migrations as a separate deploy step.
+    await scope.ServiceProvider.GetRequiredService<QbeatDb>().Database.MigrateAsync();
 }
 
 app.MapGet("/", () => "Qbeat API is running. Try GET /search?q=daft+punk");
 app.MapHealthChecks("/health");
 app.MapQbeat();
+app.MapFavourites();
 
 await app.RunAsync();
 

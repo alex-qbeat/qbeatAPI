@@ -1,13 +1,34 @@
-# docker compose up --build  ->  http://localhost:8080/search?q=daft+punk
+# Postgres only (for `dotnet run`):  docker compose up -d db
+# Full stack:                        docker compose up --build  ->  http://localhost:8080/search?q=daft+punk
 services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: qbeat
+      POSTGRES_PASSWORD: qbeat   # local development only
+      POSTGRES_DB: qbeat
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qbeat -d qbeat"]
+      interval: 5s
+      retries: 10
+
   api:
     build: .
     ports:
       - "8080:8080"
     environment:
       UserAgent: "QbeatAPI/1.0 (you@example.com)"
+      ConnectionStrings__Qbeat: "Host=db;Port=5432;Database=qbeat;Username=qbeat;Password=qbeat"
     volumes:
       - cache:/data
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   cache:
+  pgdata:
